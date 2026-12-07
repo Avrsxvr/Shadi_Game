@@ -1268,6 +1268,9 @@ html, body {
     padding: 9px 10px;
     font-size: 13px;
   }
+  #edit-cue-btn {
+    grid-column: 1 / -1;
+  }
   .inline-cue-editor {
     padding: 12px 14px;
   }

@@ -1078,6 +1078,7 @@
     renderTrackInfo();
     renderTimeline();
     renderControls();
+    el.agentStatusText.textContent = `RESET TO INITIAL (${formatTime(track.startAt)} → ${formatTime(track.stopAt)})`;
     el.cueEditorFeedback.textContent = `RESET ✓ BACK TO INITIAL (${formatTime(track.startAt)} → ${formatTime(track.stopAt)})`;
   });
   el.saveInlineCueBtn.addEventListener("click", () => applyInlineCues(true));

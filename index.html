@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@600;700&family=Oswald:wght@600;700&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="styles.css?v=15" />
 </head>
 <body>
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -130,6 +130,7 @@
 
       <div class="status-pills">
         <button id="replay-clip-btn" class="pill-btn" type="button">↺ RESTART SONG</button>
+        <button id="reset-track-cue-btn" class="pill-btn" type="button" title="Reset this song's Start & Pause time to initial default">↺ RESET SONG</button>
         <button id="edit-cue-btn" class="pill-btn lime-pill-outline" type="button">✎ START &amp; PAUSE TIME</button>
       </div>
     </section>
@@ -159,7 +160,6 @@
 
         <div class="cue-editor-actions">
           <button id="toggle-autostop-btn" class="pill-btn active" type="button">AUTO-PAUSE: ON</button>
-          <button id="reset-track-cue-btn" class="pill-btn" type="button" title="Reset this song's Start & Pause time to initial default">↺ RESET SONG</button>
           <button id="save-inline-cue-btn" class="pill-btn lime-pill-solid" type="button">SAVE TIMES</button>
           <button id="close-inline-cue-btn" class="pill-btn" type="button">DONE</button>
         </div>
@@ -212,7 +212,7 @@
     </div>
   </section>
 
-  <script src="tracks.js?v=14"></script>
-  <script src="app.js?v=14"></script>
+  <script src="tracks.js?v=15"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>
