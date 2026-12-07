@@ -535,7 +535,7 @@
       el.agentStatusText.textContent = track.autoStop
         ? `STARTS AT ${startStr} · AUTO-PAUSES AT ${stopStr}`
         : `STARTS AT ${startStr} · AUTO-PAUSE OFF`;
-      el.primaryCtaBtn.textContent = "▶ PLAY";
+      el.primaryCtaBtn.textContent = "PLAY";
     } else if (phase === "PLAYING_TO_CUE") {
       el.clockIcon.textContent = "||";
       el.liveDot.classList.add("playing");
@@ -544,7 +544,7 @@
       el.agentStatusText.textContent = track.autoStop
         ? `PLAYING FROM ${startStr} · PAUSING AT ${stopStr}`
         : "PLAYING WHOLE SONG";
-      el.primaryCtaBtn.textContent = "⏸ PAUSE";
+      el.primaryCtaBtn.textContent = "PAUSE";
     } else if (phase === "STOPPED_AT_CUE") {
       el.clockIcon.textContent = "||";
       el.liveDot.classList.add("stopped");
@@ -552,7 +552,7 @@
       el.agentStatusText.textContent = `PAUSED AT ${stopStr} — PRESS CONTINUE AFTER ANSWER`;
       el.cueAlertText.textContent = `PAUSED AT ${stopStr} — ASK FOR THE ANSWER!`;
       el.cueAlertBanner.classList.remove("hidden");
-      el.primaryCtaBtn.textContent = blindMode && !isRevealed ? "▶ CONTINUE & SHOW" : "▶ CONTINUE";
+      el.primaryCtaBtn.textContent = blindMode && !isRevealed ? "CONTINUE & SHOW" : "CONTINUE";
       el.primaryCtaBtn.classList.add("attention");
     } else if (phase === "RESUMED") {
       el.clockIcon.textContent = "||";
@@ -560,17 +560,17 @@
       el.eqOverlay.classList.add("active");
       el.deckStateBadge.textContent = "PLAYING REST";
       el.agentStatusText.textContent = "PLAYING THE REST OF THE SONG";
-      el.primaryCtaBtn.textContent = "⏸ PAUSE";
+      el.primaryCtaBtn.textContent = "PAUSE";
     } else if (phase === "PAUSED_AFTER_CUE") {
       el.clockIcon.textContent = "▶";
       el.deckStateBadge.textContent = "PAUSED";
       el.agentStatusText.textContent = "PRESS CONTINUE TO KEEP PLAYING";
-      el.primaryCtaBtn.textContent = "▶ CONTINUE";
+      el.primaryCtaBtn.textContent = "CONTINUE";
     } else if (phase === "ENDED") {
       el.clockIcon.textContent = "↺";
       el.deckStateBadge.textContent = "FINISHED";
       el.agentStatusText.textContent = "SONG FINISHED — PRESS NEXT OR RESTART";
-      el.primaryCtaBtn.textContent = "↺ PLAY AGAIN";
+      el.primaryCtaBtn.textContent = "PLAY AGAIN";
     }
 
     el.blindToggleBtn.textContent = blindMode ? "👁 SHOW ANSWER" : "👁 HIDE ANSWER";
