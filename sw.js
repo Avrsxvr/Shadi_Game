@@ -1,16 +1,16 @@
 (() => {
   "use strict";
 
-  const SHELL_CACHE = "game-deck-shell-v17";
+  const SHELL_CACHE = "game-deck-shell-v18";
   const MEDIA_CACHE = "game-deck-media-v2";
   const FONT_CACHE = "game-deck-fonts-v1";
 
   const SHELL_ASSETS = [
     "./",
     "./index.html",
-    "./styles.css?v=17",
-    "./tracks.js?v=17",
-    "./app.js?v=17"
+    "./styles.css?v=18",
+    "./tracks.js?v=18",
+    "./app.js?v=18"
   ];
 
   self.addEventListener("install", (event) => {
@@ -200,3 +200,4 @@
     );
   });
 })();
+

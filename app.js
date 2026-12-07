@@ -28,7 +28,6 @@
   let programmaticSeekUntil = 0;
 
   // Low-bandwidth & Offline Cache State
-  let activeAudioBlobUrl = null;
   let activeStreamUncached = false;
   let activeRetryTimer = null;
   let cachedTrackIds = new Set();
@@ -38,9 +37,22 @@
   let bgResumeTimer = null;
   let bgPausedUntil = 0;
 
+  // Dual-Deck Crossfade State
+  let activeDeckIdx = 0;
+  const deckBlobUrls = [null, null];
+  const deckLevels = [1, 1];
+  const deckFadeRafs = [null, null];
+  let audioCtx = null;
+  const deckGains = [null, null];
+  let webAudioWired = false;
+  let webAudioFailed = false;
+  let activeFadeInMs = 0;
+
   // DOM refs
   const el = {
     deckView: document.getElementById("deck-view"),
+    stageGrid: document.querySelector(".stage-grid"),
+    waveformSection: document.querySelector(".waveform-section"),
     setlistView: document.getElementById("setlist-view"),
     brandBtn: document.getElementById("brand-btn"),
     toggleSetlistBtn: document.getElementById("toggle-setlist-btn"),
@@ -329,54 +341,194 @@
     }
   }
 
+  const deckEls = [el.audioPlayer, el.preloadPlayer];
+
+  function getActiveAudio() {
+    return deckEls[activeDeckIdx];
+  }
+
+  function ensureAudioGraph() {
+    if (webAudioWired || webAudioFailed) return;
+    if (window.location.protocol === "file:") {
+      webAudioFailed = true;
+      return;
+    }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) {
+      webAudioFailed = true;
+      return;
+    }
+    try {
+      audioCtx = new Ctx();
+      deckEls.forEach((audioEl, idx) => {
+        const src = audioCtx.createMediaElementSource(audioEl);
+        const gain = audioCtx.createGain();
+        gain.gain.value = deckLevels[idx];
+        src.connect(gain);
+        gain.connect(audioCtx.destination);
+        deckGains[idx] = gain;
+        audioEl.volume = 1;
+      });
+      webAudioWired = true;
+    } catch {
+      webAudioFailed = true;
+    }
+  }
+
+  function cancelDeckFade(idx) {
+    if (deckFadeRafs[idx] !== null) {
+      cancelAnimationFrame(deckFadeRafs[idx]);
+      deckFadeRafs[idx] = null;
+    }
+  }
+
+  function setDeckLevel(idx, val) {
+    const clamped = Math.max(0, Math.min(1, val));
+    deckLevels[idx] = clamped;
+    if (webAudioWired && deckGains[idx] && audioCtx) {
+      try {
+        deckGains[idx].gain.setTargetAtTime(clamped, audioCtx.currentTime, 0.012);
+      } catch {
+        deckGains[idx].gain.value = clamped;
+      }
+      deckEls[idx].volume = 1;
+    } else {
+      deckEls[idx].volume = clamped;
+    }
+  }
+
+  function rampDeckLevel(idx, fromVal, toVal, durationMs, curve, onDone) {
+    cancelDeckFade(idx);
+    setDeckLevel(idx, fromVal);
+    if (!durationMs || durationMs <= 0) {
+      setDeckLevel(idx, toVal);
+      if (onDone) onDone();
+      return;
+    }
+    const startTs = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - startTs) / durationMs);
+      let nextVal;
+      if (curve === "out") {
+        nextVal = fromVal * Math.cos(p * Math.PI * 0.5);
+      } else if (curve === "in") {
+        nextVal = fromVal + (toVal - fromVal) * Math.sin(p * Math.PI * 0.5);
+      } else {
+        nextVal = fromVal + (toVal - fromVal) * p;
+      }
+      setDeckLevel(idx, nextVal);
+      if (p < 1) {
+        deckFadeRafs[idx] = requestAnimationFrame(step);
+      } else {
+        deckFadeRafs[idx] = null;
+        setDeckLevel(idx, toVal);
+        if (onDone) onDone();
+      }
+    };
+    deckFadeRafs[idx] = requestAnimationFrame(step);
+  }
+
+  function clearDeckListeners(audioEl) {
+    if (!audioEl) return;
+    audioEl.onloadedmetadata = null;
+    audioEl.oncanplay = null;
+    audioEl.oncanplaythrough = null;
+    audioEl.onwaiting = null;
+    audioEl.onplaying = null;
+    audioEl.onerror = null;
+  }
+
+  function revokeDeckBlobUrl(idx) {
+    if (deckBlobUrls[idx]) {
+      try {
+        URL.revokeObjectURL(deckBlobUrls[idx]);
+      } catch {}
+      deckBlobUrls[idx] = null;
+    }
+  }
+
+  function stopDeckImmediate(idx) {
+    cancelDeckFade(idx);
+    const a = deckEls[idx];
+    clearDeckListeners(a);
+    try {
+      a.pause();
+    } catch {}
+    setDeckLevel(idx, 1);
+    revokeDeckBlobUrl(idx);
+  }
+
+  function fadeOutAndStopDeck(idx, durationMs = 1000) {
+    const a = deckEls[idx];
+    clearDeckListeners(a);
+    const startLevel = deckLevels[idx] > 0.02 ? deckLevels[idx] : 1;
+    rampDeckLevel(idx, startLevel, 0, durationMs, "out", () => {
+      try {
+        a.pause();
+      } catch {}
+      revokeDeckBlobUrl(idx);
+      setDeckLevel(idx, 1);
+    });
+  }
+
+  function triggerSlideAnimation(dir) {
+    const targets = [el.stageGrid, el.waveformSection].filter(Boolean);
+    const cls = dir === "left" ? "slide-in-left" : dir === "right" ? "slide-in-right" : "";
+    if (!cls) return;
+    targets.forEach((node) => {
+      node.classList.remove("slide-in-left", "slide-in-right");
+      void node.offsetWidth;
+      node.classList.add(cls);
+    });
+  }
+
   // Audio Controls (zero-lag, crash-proof)
   function playActive() {
+    ensureAudioGraph();
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    const audio = getActiveAudio();
     programmaticPlayUntil = Date.now() + 250;
-    if (el.audioPlayer.readyState >= 2) {
+    if (audio.readyState >= 2) {
       pendingPlay = false;
-      const p = el.audioPlayer.play();
+      const p = audio.play();
       if (p && typeof p.catch === "function") {
         p.catch(() => {
-          // If browser blocks autoplay or needs retry
           pendingPlay = false;
         });
       }
     } else {
       pendingPlay = true;
-      el.audioPlayer.play().catch(() => {});
+      audio.play().catch(() => {});
     }
   }
 
   function pauseActive() {
     pendingPlay = false;
+    activeFadeInMs = 0;
+    cancelDeckFade(activeDeckIdx);
+    setDeckLevel(activeDeckIdx, 1);
     programmaticPauseUntil = Date.now() + 250;
     try {
-      el.audioPlayer.pause();
+      getActiveAudio().pause();
     } catch {}
   }
 
   function seekActive(seconds) {
+    const audio = getActiveAudio();
     const clamped = Math.max(0, Math.min(knownDuration || 600, seconds));
     currentTime = clamped;
     programmaticSeekUntil = Date.now() + 300;
-    if (el.audioPlayer.readyState >= 1) {
+    if (audio.readyState >= 1) {
       pendingSeek = null;
       try {
-        el.audioPlayer.currentTime = Math.min(clamped, el.audioPlayer.duration || clamped);
+        audio.currentTime = Math.min(clamped, audio.duration || clamped);
       } catch {}
     } else {
       pendingSeek = clamped;
     }
     renderTimeline();
-  }
-
-  function revokeActiveBlobUrl() {
-    if (activeAudioBlobUrl) {
-      try {
-        URL.revokeObjectURL(activeAudioBlobUrl);
-      } catch {}
-      activeAudioBlobUrl = null;
-    }
   }
 
   async function getCachedMediaBlob(url) {
@@ -576,9 +728,14 @@
   }
 
   // Load Track
-  function loadTrack(trackId, autoplayClip = false) {
+  function loadTrack(trackId, autoplayClip = false, opts = {}) {
     loadSeq += 1;
     const seq = loadSeq;
+    const deckIdx = activeDeckIdx;
+    const audio = deckEls[deckIdx];
+    const slideDir = opts.slideDir || "";
+    activeFadeInMs = autoplayClip && opts.fadeInMs ? opts.fadeInMs : 0;
+
     if (activeRetryTimer) {
       clearTimeout(activeRetryTimer);
       activeRetryTimer = null;
@@ -605,19 +762,33 @@
     renderTrackInfo();
     renderTimeline();
     renderControls();
+    triggerSlideAnimation(slideDir);
     saveState();
 
     const audioUrl = mediaUrl(track.fullAudio);
     let streamRetries = 0;
 
+    cancelDeckFade(deckIdx);
+    clearDeckListeners(audio);
+    if (!opts.fadeInMs) {
+      stopDeckImmediate(1 - deckIdx);
+    }
     programmaticPauseUntil = Date.now() + 250;
-    el.audioPlayer.pause();
+    try {
+      audio.pause();
+    } catch {}
+
+    if (activeFadeInMs > 0) {
+      setDeckLevel(deckIdx, 0);
+    } else {
+      setDeckLevel(deckIdx, 1);
+    }
 
     const attachAudioListeners = () => {
-      el.audioPlayer.onloadedmetadata = () => {
+      audio.onloadedmetadata = () => {
         if (seq !== loadSeq) return;
-        if (el.audioPlayer.duration && !Number.isNaN(el.audioPlayer.duration)) {
-          knownDuration = el.audioPlayer.duration;
+        if (audio.duration && !Number.isNaN(audio.duration)) {
+          knownDuration = audio.duration;
           track.duration = knownDuration;
           sanitizeTrackCues(track, knownDuration);
           el.inputStartAt.value = formatTime(track.startAt);
@@ -627,7 +798,7 @@
         pendingSeek = null;
         const clamped = Math.max(0, Math.min(target, Math.max(0, knownDuration - 0.25)));
         programmaticSeekUntil = Date.now() + 300;
-        el.audioPlayer.currentTime = clamped;
+        audio.currentTime = clamped;
         currentTime = clamped;
         renderTimeline();
         renderControls();
@@ -637,7 +808,7 @@
         }
       };
 
-      el.audioPlayer.oncanplay = () => {
+      audio.oncanplay = () => {
         if (seq !== loadSeq) return;
         if (pendingPlay) {
           pendingPlay = false;
@@ -645,14 +816,14 @@
         }
       };
 
-      el.audioPlayer.oncanplaythrough = () => {
+      audio.oncanplaythrough = () => {
         if (seq !== loadSeq) return;
         activeStreamUncached = false;
         bgPausedUntil = 0;
         scheduleBgCache(150);
       };
 
-      el.audioPlayer.onwaiting = () => {
+      audio.onwaiting = () => {
         if (seq !== loadSeq) return;
         if (phase === "PLAYING_TO_CUE" || phase === "RESUMED") {
           el.deckStateBadge.textContent = "BUFFERING...";
@@ -661,12 +832,19 @@
         }
       };
 
-      el.audioPlayer.onplaying = () => {
+      audio.onplaying = () => {
         if (seq !== loadSeq) return;
+        if (activeFadeInMs > 0) {
+          const ms = activeFadeInMs;
+          activeFadeInMs = 0;
+          rampDeckLevel(deckIdx, 0, 1, ms, "in");
+        } else if (deckLevels[deckIdx] < 0.99 && deckFadeRafs[deckIdx] === null) {
+          setDeckLevel(deckIdx, 1);
+        }
         renderControls();
       };
 
-      el.audioPlayer.onerror = () => {
+      audio.onerror = () => {
         if (seq !== loadSeq) return;
         if (streamRetries < 3 && navigator.onLine !== false && activeStreamUncached) {
           const delays = [900, 2200, 4500];
@@ -678,8 +856,8 @@
           el.agentStatusText.textContent = `WEAK CONNECTION — RETRYING (${streamRetries}/3)...`;
           activeRetryTimer = setTimeout(() => {
             if (seq !== loadSeq) return;
-            el.audioPlayer.src = audioUrl;
-            el.audioPlayer.load();
+            audio.src = audioUrl;
+            audio.load();
           }, delay);
           return;
         }
@@ -693,20 +871,20 @@
     (async () => {
       const cachedBlob = await getCachedMediaBlob(audioUrl);
       if (seq !== loadSeq) return;
-      revokeActiveBlobUrl();
+      revokeDeckBlobUrl(deckIdx);
 
       if (cachedBlob) {
         activeStreamUncached = false;
         cachedTrackIds.add(track.id);
-        activeAudioBlobUrl = URL.createObjectURL(cachedBlob);
-        el.audioPlayer.src = activeAudioBlobUrl;
-        el.audioPlayer.load();
+        deckBlobUrls[deckIdx] = URL.createObjectURL(cachedBlob);
+        audio.src = deckBlobUrls[deckIdx];
+        audio.load();
         scheduleBgCache(200);
       } else {
         activeStreamUncached = true;
         pauseBgCacheForActivePlay(autoplayClip ? 4500 : 1200);
-        el.audioPlayer.src = audioUrl;
-        el.audioPlayer.load();
+        audio.src = audioUrl;
+        audio.load();
       }
     })();
   }
@@ -889,12 +1067,37 @@
     renderControls();
   }
 
+  function switchTrackWithTransition(targetId, slideDir) {
+    ensureAudioGraph();
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    const curAudio = getActiveAudio();
+    const isPlayingNow =
+      phase === "PLAYING_TO_CUE" ||
+      phase === "RESUMED" ||
+      pendingPlay ||
+      (!curAudio.paused && !curAudio.ended);
+
+    if (isPlayingNow) {
+      const outIdx = activeDeckIdx;
+      const inIdx = 1 - activeDeckIdx;
+      stopDeckImmediate(inIdx);
+      activeDeckIdx = inIdx;
+      fadeOutAndStopDeck(outIdx, 1000);
+      loadTrack(targetId, true, { slideDir, fadeInMs: 950 });
+    } else {
+      stopDeckImmediate(1 - activeDeckIdx);
+      loadTrack(targetId, false, { slideDir, fadeInMs: 0 });
+    }
+  }
+
   function goToPrevTrack() {
     const list = getQueueTracks();
     if (list.length === 0) return;
     const idx = list.findIndex((t) => t.id === currentTrackId);
     const prevIdx = idx === -1 ? 0 : (idx - 1 + list.length) % list.length;
-    loadTrack(list[prevIdx].id, false);
+    switchTrackWithTransition(list[prevIdx].id, "right");
   }
 
   function goToNextTrack() {
@@ -902,7 +1105,7 @@
     if (list.length === 0) return;
     const idx = list.findIndex((t) => t.id === currentTrackId);
     const nextIdx = idx === -1 ? 0 : (idx + 1) % list.length;
-    loadTrack(list[nextIdx].id, false);
+    switchTrackWithTransition(list[nextIdx].id, "left");
   }
 
   // Precision Auto-Pause Loop (25ms for tight audio precision)
@@ -915,7 +1118,7 @@
       const isPlaying = phase === "PLAYING_TO_CUE" || phase === "RESUMED";
       if (!isPlaying) return;
 
-      const t = el.audioPlayer.currentTime || 0;
+      const t = getActiveAudio().currentTime || 0;
       currentTime = t;
 
       if (
@@ -944,12 +1147,15 @@
     }, 25);
   }
 
-  el.audioPlayer.addEventListener("ended", () => {
-    phase = "ENDED";
-    const track = getCurrentTrack();
-    track.status = "played";
-    saveState();
-    renderControls();
+  deckEls.forEach((audioEl) => {
+    audioEl.addEventListener("ended", () => {
+      if (audioEl !== getActiveAudio()) return;
+      phase = "ENDED";
+      const track = getCurrentTrack();
+      track.status = "played";
+      saveState();
+      renderControls();
+    });
   });
 
   // Waveform scrubbing & draggable pause marker
@@ -1423,7 +1629,7 @@
     updateOfflineUI();
     bgPausedUntil = 0;
     runBgCacheLoop(true);
-    if (el.audioPlayer.error && currentTrackId) {
+    if (getActiveAudio().error && currentTrackId) {
       loadTrack(currentTrackId, pendingPlay || phase === "PLAYING_TO_CUE" || phase === "RESUMED");
     }
   });
