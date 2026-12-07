@@ -87,6 +87,7 @@
     stopPlusBtn: document.getElementById("stop-plus-btn"),
     toggleAutoStopBtn: document.getElementById("toggle-autostop-btn"),
     setStopNowBtn: document.getElementById("set-stop-now-btn"),
+    resetTrackCueBtn: document.getElementById("reset-track-cue-btn"),
     saveInlineCueBtn: document.getElementById("save-inline-cue-btn"),
     closeInlineCueBtn: document.getElementById("close-inline-cue-btn"),
     cueEditorFeedback: document.getElementById("cue-editor-feedback"),
@@ -1059,6 +1060,26 @@
       ? `AUTO-PAUSE ON AT ${formatTime(track.stopAt)}`
       : "AUTO-PAUSE OFF FOR THIS SONG";
   });
+  el.resetTrackCueBtn.addEventListener("click", () => {
+    const track = getCurrentTrack();
+    const def = window.DEFAULT_TRACKS.find((d) => d.id === track.id);
+    if (!def) return;
+    track.startAt = def.startAt;
+    track.stopAt = def.stopAt;
+    track.autoStop = true;
+    track.status = "ready";
+    el.inputStartAt.value = formatTime(track.startAt);
+    el.inputStopAt.value = formatTime(track.stopAt);
+    cueTriggered = false;
+    phase = "READY";
+    pauseActive();
+    seekActive(track.startAt);
+    saveState();
+    renderTrackInfo();
+    renderTimeline();
+    renderControls();
+    el.cueEditorFeedback.textContent = `RESET ✓ BACK TO INITIAL (${formatTime(track.startAt)} → ${formatTime(track.stopAt)})`;
+  });
   el.saveInlineCueBtn.addEventListener("click", () => applyInlineCues(true));
   el.inputStartAt.addEventListener("keydown", (e) => {
     if (e.key === "Enter") applyInlineCues(true);
@@ -1086,9 +1107,15 @@
   });
 
   el.resetCuesBtn.addEventListener("click", () => {
-    tracks.forEach((t) => { t.status = "ready"; });
+    tracks = window.DEFAULT_TRACKS.map((def) => ({
+      ...def,
+      autoStop: true,
+      included: true,
+      status: "ready"
+    }));
     saveState();
     renderSetlist();
+    loadTrack(currentTrackId, false);
   });
 
   // Keyboard Shortcuts
