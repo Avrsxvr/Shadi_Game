@@ -674,6 +674,28 @@ html, body {
   color: #050506;
 }
 
+.offline-pill {
+  font-size: 13px;
+  padding: 8px 14px;
+  border-color: var(--border);
+  color: #cfcfd4;
+}
+
+.offline-pill.saving {
+  border-color: var(--accent-border);
+  color: var(--start-color);
+}
+
+.offline-pill.ready {
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #6ee7b7;
+}
+
+.offline-pill.offline {
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fcd34d;
+}
+
 /* Inline Start & Pause-Time Editor */
 .inline-cue-editor {
   border: 1px solid var(--accent-border);
@@ -1179,14 +1201,17 @@ html, body {
   }
   .topbar-right {
     gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
   .clock-pill {
     padding: 6px 12px;
     font-size: 16px;
     gap: 6px;
   }
+  #offline-cache-btn,
   #toggle-setlist-btn {
-    padding: 7px 12px;
+    padding: 7px 11px;
     font-size: 12px;
   }
   .cat-tab {

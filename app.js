@@ -2,6 +2,8 @@
   "use strict";
 
   const STORAGE_KEY = "cueDeckAudio_v11";
+  const MEDIA_CACHE = "game-deck-media-v2";
+  const MEDIA_VERSION = "v2";
   const BAR_COUNT = 88;
 
   // State
@@ -25,6 +27,17 @@
   let programmaticPlayUntil = 0;
   let programmaticSeekUntil = 0;
 
+  // Low-bandwidth & Offline Cache State
+  let activeAudioBlobUrl = null;
+  let activeStreamUncached = false;
+  let activeRetryTimer = null;
+  let cachedTrackIds = new Set();
+  let bgFailedIds = new Set();
+  let bgCacheRunning = false;
+  let bgCacheAbort = null;
+  let bgResumeTimer = null;
+  let bgPausedUntil = 0;
+
   // DOM refs
   const el = {
     deckView: document.getElementById("deck-view"),
@@ -33,6 +46,7 @@
     toggleSetlistBtn: document.getElementById("toggle-setlist-btn"),
     clockIcon: document.getElementById("clock-icon"),
     clockTime: document.getElementById("clock-time"),
+    offlineCacheBtn: document.getElementById("offline-cache-btn"),
 
     countAds: document.getElementById("count-ads"),
     countSerials: document.getElementById("count-serials"),
@@ -132,6 +146,12 @@
       .split("/")
       .map((seg) => encodeURIComponent(seg))
       .join("/");
+  }
+
+  function mediaUrl(pathStr) {
+    const encoded = encodeAssetPath(pathStr);
+    if (!encoded) return "";
+    return `${encoded}${encoded.includes("?") ? "&" : "?"}v=${MEDIA_VERSION}`;
   }
 
   function hashString(str) {
@@ -350,19 +370,220 @@
     renderTimeline();
   }
 
-  function preloadNextTrack() {
-    const { next } = getAdjacentTracks();
-    if (!next || !next.fullAudio) return;
-    const nextUrl = encodeAssetPath(next.fullAudio);
-    if (!el.preloadPlayer.src.endsWith(nextUrl)) {
-      el.preloadPlayer.src = nextUrl;
+  function revokeActiveBlobUrl() {
+    if (activeAudioBlobUrl) {
+      try {
+        URL.revokeObjectURL(activeAudioBlobUrl);
+      } catch {}
+      activeAudioBlobUrl = null;
     }
+  }
+
+  async function getCachedMediaBlob(url) {
+    if (!("caches" in window) || !url) return null;
+    try {
+      const cache = await caches.open(MEDIA_CACHE);
+      const match = await cache.match(url);
+      if (!match || !match.ok) return null;
+      return await match.blob();
+    } catch {
+      return null;
+    }
+  }
+
+  function updateOfflineUI() {
+    if (!el.offlineCacheBtn) return;
+    const total = tracks.length;
+    const saved = cachedTrackIds.size;
+    el.offlineCacheBtn.classList.remove("saving", "ready", "offline");
+
+    if (!("caches" in window)) {
+      el.offlineCacheBtn.textContent = "STREAMING";
+      return;
+    }
+
+    if (total > 0 && saved >= total) {
+      el.offlineCacheBtn.textContent = `OFFLINE READY ${saved}/${total}`;
+      el.offlineCacheBtn.classList.add("ready");
+      return;
+    }
+
+    if (navigator.onLine === false) {
+      el.offlineCacheBtn.textContent = `OFFLINE ${saved}/${total}`;
+      el.offlineCacheBtn.classList.add("offline");
+      return;
+    }
+
+    if (bgCacheRunning) {
+      el.offlineCacheBtn.textContent = `SAVING ${saved}/${total}`;
+      el.offlineCacheBtn.classList.add("saving");
+      return;
+    }
+
+    el.offlineCacheBtn.textContent = saved > 0 ? `SAVE OFFLINE ${saved}/${total}` : `SAVE OFFLINE 0/${total}`;
+  }
+
+  async function refreshCachedTrackCount() {
+    if (!("caches" in window)) {
+      updateOfflineUI();
+      return;
+    }
+    try {
+      const cache = await caches.open(MEDIA_CACHE);
+      const checks = await Promise.all(
+        tracks.map(async (t) => {
+          const hit = await cache.match(mediaUrl(t.fullAudio));
+          return hit ? t.id : null;
+        })
+      );
+      cachedTrackIds = new Set(checks.filter(Boolean));
+    } catch {}
+    updateOfflineUI();
+  }
+
+  function getCachePriorityList() {
+    const queue = getQueueTracks();
+    const curIdx = queue.findIndex((t) => t.id === currentTrackId);
+    const ordered = [];
+    const seen = new Set();
+    const pushTrack = (t) => {
+      if (t && !seen.has(t.id)) {
+        seen.add(t.id);
+        ordered.push(t);
+      }
+    };
+
+    if (curIdx !== -1) {
+      pushTrack(queue[curIdx]);
+      if (queue.length > 1) pushTrack(queue[(curIdx + 1) % queue.length]);
+      if (queue.length > 2) pushTrack(queue[(curIdx - 1 + queue.length) % queue.length]);
+      for (let step = 2; step < queue.length; step++) {
+        pushTrack(queue[(curIdx + step) % queue.length]);
+      }
+    } else {
+      queue.forEach(pushTrack);
+    }
+    tracks.forEach(pushTrack);
+    return ordered;
+  }
+
+  function pauseBgCacheForActivePlay(ms = 3000) {
+    bgPausedUntil = Math.max(bgPausedUntil, Date.now() + ms);
+    if (bgCacheAbort && activeStreamUncached) {
+      try {
+        bgCacheAbort.abort();
+      } catch {}
+    }
+    scheduleBgCache(ms + 150);
+  }
+
+  function scheduleBgCache(delayMs = 250) {
+    if (bgResumeTimer) clearTimeout(bgResumeTimer);
+    bgResumeTimer = setTimeout(() => {
+      bgResumeTimer = null;
+      runBgCacheLoop(false);
+    }, delayMs);
+  }
+
+  async function cacheTrackAssets(track, signal) {
+    if (!("caches" in window) || !track) return false;
+    const cache = await caches.open(MEDIA_CACHE);
+
+    if (track.cover) {
+      const cUrl = mediaUrl(track.cover);
+      if (!(await cache.match(cUrl))) {
+        const cRes = await fetch(cUrl, { signal });
+        if (cRes && cRes.ok && cRes.status === 200) {
+          await cache.put(cUrl, cRes.clone());
+        }
+      }
+    }
+
+    const aUrl = mediaUrl(track.fullAudio);
+    if (!(await cache.match(aUrl))) {
+      const aRes = await fetch(aUrl, { signal });
+      if (!aRes || !aRes.ok || aRes.status !== 200) return false;
+      await cache.put(aUrl, aRes.clone());
+    }
+
+    cachedTrackIds.add(track.id);
+    bgFailedIds.delete(track.id);
+    return true;
+  }
+
+  async function runBgCacheLoop(forceRetryFailed = false) {
+    if (forceRetryFailed) bgFailedIds.clear();
+    if (!("caches" in window) || bgCacheRunning) return;
+    if (navigator.onLine === false) {
+      updateOfflineUI();
+      return;
+    }
+
+    const waitMs = bgPausedUntil - Date.now();
+    if (waitMs > 0) {
+      scheduleBgCache(waitMs + 100);
+      return;
+    }
+
+    bgCacheRunning = true;
+    updateOfflineUI();
+
+    try {
+      while (true) {
+        if (navigator.onLine === false) break;
+        if (Date.now() < bgPausedUntil) break;
+
+        const nextTrack = getCachePriorityList().find(
+          (t) => !cachedTrackIds.has(t.id) && !bgFailedIds.has(t.id)
+        );
+        if (!nextTrack) break;
+
+        // Keep 100% bandwidth for the actively playing track if uncached
+        if (
+          activeStreamUncached &&
+          (pendingPlay || phase === "PLAYING_TO_CUE" || phase === "RESUMED")
+        ) {
+          bgPausedUntil = Date.now() + 2000;
+          break;
+        }
+
+        const ctrl = new AbortController();
+        bgCacheAbort = ctrl;
+        try {
+          await cacheTrackAssets(nextTrack, ctrl.signal);
+          updateOfflineUI();
+        } catch (err) {
+          if (err && err.name === "AbortError") {
+            break;
+          }
+          bgFailedIds.add(nextTrack.id);
+        } finally {
+          if (bgCacheAbort === ctrl) bgCacheAbort = null;
+        }
+      }
+    } finally {
+      bgCacheRunning = false;
+      updateOfflineUI();
+      const remaining = tracks.some((t) => !cachedTrackIds.has(t.id) && !bgFailedIds.has(t.id));
+      if (remaining && navigator.onLine !== false && Date.now() < bgPausedUntil) {
+        scheduleBgCache(bgPausedUntil - Date.now() + 200);
+      }
+    }
+  }
+
+  function preloadNextTrack() {
+    scheduleBgCache(200);
   }
 
   // Load Track
   function loadTrack(trackId, autoplayClip = false) {
     loadSeq += 1;
     const seq = loadSeq;
+    if (activeRetryTimer) {
+      clearTimeout(activeRetryTimer);
+      activeRetryTimer = null;
+    }
+
     const list = getQueueTracks();
     const track = list.find((t) => t.id === trackId) || list[0];
     if (!track) return;
@@ -386,67 +607,108 @@
     renderControls();
     saveState();
 
-    const audioUrl = encodeAssetPath(track.fullAudio);
+    const audioUrl = mediaUrl(track.fullAudio);
+    let streamRetries = 0;
+
     programmaticPauseUntil = Date.now() + 250;
     el.audioPlayer.pause();
-    el.audioPlayer.src = audioUrl;
-    el.audioPlayer.load();
 
-    el.audioPlayer.onloadedmetadata = () => {
+    const attachAudioListeners = () => {
+      el.audioPlayer.onloadedmetadata = () => {
+        if (seq !== loadSeq) return;
+        if (el.audioPlayer.duration && !Number.isNaN(el.audioPlayer.duration)) {
+          knownDuration = el.audioPlayer.duration;
+          track.duration = knownDuration;
+          sanitizeTrackCues(track, knownDuration);
+          el.inputStartAt.value = formatTime(track.startAt);
+          el.inputStopAt.value = formatTime(track.stopAt);
+        }
+        const target = pendingSeek !== null ? pendingSeek : track.startAt || 0;
+        pendingSeek = null;
+        const clamped = Math.max(0, Math.min(target, Math.max(0, knownDuration - 0.25)));
+        programmaticSeekUntil = Date.now() + 300;
+        el.audioPlayer.currentTime = clamped;
+        currentTime = clamped;
+        renderTimeline();
+        renderControls();
+        if (pendingPlay) {
+          pendingPlay = false;
+          playActive();
+        }
+      };
+
+      el.audioPlayer.oncanplay = () => {
+        if (seq !== loadSeq) return;
+        if (pendingPlay) {
+          pendingPlay = false;
+          playActive();
+        }
+      };
+
+      el.audioPlayer.oncanplaythrough = () => {
+        if (seq !== loadSeq) return;
+        activeStreamUncached = false;
+        bgPausedUntil = 0;
+        scheduleBgCache(150);
+      };
+
+      el.audioPlayer.onwaiting = () => {
+        if (seq !== loadSeq) return;
+        if (phase === "PLAYING_TO_CUE" || phase === "RESUMED") {
+          el.deckStateBadge.textContent = "BUFFERING...";
+          el.agentStatusText.textContent = "LOADING ON SLOW CONNECTION...";
+          if (activeStreamUncached) pauseBgCacheForActivePlay(4000);
+        }
+      };
+
+      el.audioPlayer.onplaying = () => {
+        if (seq !== loadSeq) return;
+        renderControls();
+      };
+
+      el.audioPlayer.onerror = () => {
+        if (seq !== loadSeq) return;
+        if (streamRetries < 3 && navigator.onLine !== false && activeStreamUncached) {
+          const delays = [900, 2200, 4500];
+          const delay = delays[streamRetries] || 4000;
+          streamRetries += 1;
+          pendingSeek = Math.max(track.startAt || 0, currentTime);
+          pendingPlay = pendingPlay || phase === "PLAYING_TO_CUE" || phase === "RESUMED";
+          el.deckStateBadge.textContent = "RETRYING...";
+          el.agentStatusText.textContent = `WEAK CONNECTION — RETRYING (${streamRetries}/3)...`;
+          activeRetryTimer = setTimeout(() => {
+            if (seq !== loadSeq) return;
+            el.audioPlayer.src = audioUrl;
+            el.audioPlayer.load();
+          }, delay);
+          return;
+        }
+        el.deckStateBadge.textContent = "OFFLINE / ERROR";
+        el.agentStatusText.textContent = "CONNECTION LOST — TAP PLAY TO RETRY";
+      };
+    };
+
+    attachAudioListeners();
+
+    (async () => {
+      const cachedBlob = await getCachedMediaBlob(audioUrl);
       if (seq !== loadSeq) return;
-      if (el.audioPlayer.duration && !Number.isNaN(el.audioPlayer.duration)) {
-        knownDuration = el.audioPlayer.duration;
-        track.duration = knownDuration;
-        sanitizeTrackCues(track, knownDuration);
-        el.inputStartAt.value = formatTime(track.startAt);
-        el.inputStopAt.value = formatTime(track.stopAt);
+      revokeActiveBlobUrl();
+
+      if (cachedBlob) {
+        activeStreamUncached = false;
+        cachedTrackIds.add(track.id);
+        activeAudioBlobUrl = URL.createObjectURL(cachedBlob);
+        el.audioPlayer.src = activeAudioBlobUrl;
+        el.audioPlayer.load();
+        scheduleBgCache(200);
+      } else {
+        activeStreamUncached = true;
+        pauseBgCacheForActivePlay(autoplayClip ? 4500 : 1200);
+        el.audioPlayer.src = audioUrl;
+        el.audioPlayer.load();
       }
-      const target = pendingSeek !== null ? pendingSeek : track.startAt || 0;
-      pendingSeek = null;
-      const clamped = Math.max(0, Math.min(target, Math.max(0, knownDuration - 0.25)));
-      programmaticSeekUntil = Date.now() + 300;
-      el.audioPlayer.currentTime = clamped;
-      currentTime = clamped;
-      renderTimeline();
-      renderControls();
-      if (pendingPlay) {
-        pendingPlay = false;
-        playActive();
-      }
-    };
-
-    el.audioPlayer.oncanplay = () => {
-      if (seq !== loadSeq) return;
-      if (pendingPlay) {
-        pendingPlay = false;
-        playActive();
-      }
-    };
-
-    el.audioPlayer.oncanplaythrough = () => {
-      if (seq !== loadSeq) return;
-      // Only preload the next song once the active song has buffered smoothly
-      preloadNextTrack();
-    };
-
-    el.audioPlayer.onwaiting = () => {
-      if (seq !== loadSeq) return;
-      if (phase === "PLAYING_TO_CUE" || phase === "RESUMED") {
-        el.deckStateBadge.textContent = "BUFFERING...";
-        el.agentStatusText.textContent = "LOADING AUDIO ON SLOW CONNECTION...";
-      }
-    };
-
-    el.audioPlayer.onplaying = () => {
-      if (seq !== loadSeq) return;
-      renderControls();
-    };
-
-    el.audioPlayer.onerror = () => {
-      if (seq !== loadSeq) return;
-      el.deckStateBadge.textContent = "RETRYING...";
-      el.agentStatusText.textContent = "NETWORK HICCUP — CLICK ▶ PLAY OR RESTART TO RETRY";
-    };
+    })();
   }
 
   function buildWaveformBars(track) {
@@ -471,7 +733,7 @@
     el.trackCatBadge.classList.toggle("cartoons", track.category === "Cartoons");
 
     if (track.cover) {
-      el.trackCover.src = encodeAssetPath(track.cover);
+      el.trackCover.src = mediaUrl(track.cover);
     }
 
     if (blindMode && !isRevealed) {
@@ -589,6 +851,7 @@
       }
       cueTriggered = !track.autoStop || (currentTime >= track.stopAt && track.stopAt > track.startAt);
       phase = cueTriggered ? "RESUMED" : "PLAYING_TO_CUE";
+      if (activeStreamUncached) pauseBgCacheForActivePlay(4500);
       playActive();
     } else if (phase === "PLAYING_TO_CUE") {
       pauseActive();
@@ -1149,9 +1412,43 @@
     }
   });
 
+  if (el.offlineCacheBtn) {
+    el.offlineCacheBtn.addEventListener("click", () => {
+      bgPausedUntil = 0;
+      runBgCacheLoop(true);
+    });
+  }
+
+  window.addEventListener("online", () => {
+    updateOfflineUI();
+    bgPausedUntil = 0;
+    runBgCacheLoop(true);
+    if (el.audioPlayer.error && currentTrackId) {
+      loadTrack(currentTrackId, pendingPlay || phase === "PLAYING_TO_CUE" || phase === "RESUMED");
+    }
+  });
+
+  window.addEventListener("offline", () => {
+    if (bgCacheAbort) {
+      try {
+        bgCacheAbort.abort();
+      } catch {}
+    }
+    updateOfflineUI();
+  });
+
   // Init
   loadState();
   updateCategoryCounts();
   loadTrack(currentTrackId, false);
   startTickLoop();
+  refreshCachedTrackCount().then(() => {
+    scheduleBgCache(800);
+  });
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    });
+  }
 })();

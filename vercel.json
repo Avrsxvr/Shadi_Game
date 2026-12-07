@@ -22,7 +22,7 @@
       ]
     },
     {
-      "source": "/(index\\.html|styles\\.css|app\\.js|tracks\\.js)",
+      "source": "/(index\\.html|styles\\.css|app\\.js|tracks\\.js|sw\\.js)",
       "headers": [
         {
           "key": "Cache-Control",

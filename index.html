@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@600;700&family=Oswald:wght@600;700&display=swap" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="styles.css?v=16" />
+  <link rel="stylesheet" href="styles.css?v=17" />
 </head>
 <body>
   <div class="ambient-glow" aria-hidden="true"></div>
@@ -30,6 +30,9 @@
         <span id="clock-icon" class="clock-icon">▶</span>
         <span id="clock-time">0:00 / 1:08</span>
       </div>
+      <button id="offline-cache-btn" class="pill-btn offline-pill" type="button" title="Saves all 26 songs for instant offline play">
+        SAVING 0/26
+      </button>
       <button id="toggle-setlist-btn" class="pill-btn lime-pill-outline" type="button">
         SONG LIST &amp; TIMES
       </button>
@@ -212,7 +215,7 @@
     </div>
   </section>
 
-  <script src="tracks.js?v=16"></script>
-  <script src="app.js?v=16"></script>
+  <script src="tracks.js?v=17"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
