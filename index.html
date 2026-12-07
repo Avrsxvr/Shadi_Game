@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#050506" />
+  <title>GAME DECK — Fast Audio Guessing Game</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050506'/%3E%3Cpolygon points='22,16 50,32 22,48' fill='%23ff5c66'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@600;700&family=Oswald:wght@600;700&display=swap" media="print" onload="this.media='all'" />
+  <link rel="stylesheet" href="styles.css?v=13" />
+</head>
+<body>
+  <div class="ambient-glow" aria-hidden="true"></div>
+
+  <!-- Top Bar -->
+  <header class="topbar">
+    <button id="brand-btn" class="brand" type="button">GAME DECK</button>
+
+    <nav class="category-bar" aria-label="Choose category">
+      <button class="cat-tab" data-mode="Ads" type="button">ADS <span id="count-ads">(11)</span></button>
+      <button class="cat-tab" data-mode="Serials" type="button">SERIALS <span id="count-serials">(11)</span></button>
+      <button class="cat-tab" data-mode="Cartoons" type="button">CARTOONS <span id="count-cartoons">(4)</span></button>
+      <button class="cat-tab" data-mode="Merged" type="button">ALL MIXED <span id="count-merged">(26)</span></button>
+    </nav>
+
+    <div class="topbar-right">
+      <div id="clock-pill" class="clock-pill">
+        <span id="clock-icon" class="clock-icon">▶</span>
+        <span id="clock-time">0:00 / 1:08</span>
+      </div>
+      <button id="toggle-setlist-btn" class="pill-btn lime-pill-outline" type="button">
+        SONG LIST &amp; TIMES
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Player Screen -->
+  <main id="deck-view" class="deck-view">
+    <section class="stage-grid">
+      <!-- Left: Current Song Info -->
+      <div class="deck-a">
+        <div class="deck-label-row">
+          <span id="live-dot" class="live-dot" aria-hidden="true"></span>
+          <span id="deck-state-badge" class="live-badge">READY</span>
+          <span id="track-cat-badge" class="cat-badge">ADS</span>
+          <span id="round-counter" class="round-counter">SONG 1 OF 11</span>
+        </div>
+
+        <h1 id="track-title" class="track-title">NOSTALGIA (NIRMA BEAUTY SOAP)</h1>
+        <p id="track-subtitle" class="track-subtitle">Hariharan &amp; Kavita Krishnamurthy</p>
+
+        <div id="cue-alert-banner" class="cue-alert-banner hidden" role="status">
+          <span class="cue-alert-dot"></span>
+          <span id="cue-alert-text">PAUSED AT 0:15 — ASK FOR THE ANSWER!</span>
+        </div>
+      </div>
+
+      <!-- Right: Fast Audio Cover Card -->
+      <div class="deck-right-col">
+        <div class="video-frame-wrap">
+          <div class="video-frame-header">
+            <span id="up-next-mini" class="video-tag">NEXT: #NO1YAARI, MCDOWELL'S</span>
+            <button id="blind-toggle-btn" class="mini-pill" type="button">👁 HIDE ANSWER</button>
+          </div>
+
+          <div class="video-aspect">
+            <img id="track-cover" class="track-cover" src="covers/nostalgia-nirma.jpg" alt="Song cover" />
+            <div id="eq-overlay" class="eq-overlay" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+
+            <!-- Hidden Audio Players (Main + Preloader for instant switching) -->
+            <audio id="audio-player" preload="auto"></audio>
+            <audio id="preload-player" preload="auto"></audio>
+
+            <!-- Blind / Hide Answer Cover -->
+            <div id="blind-mask" class="blind-mask hidden">
+              <div class="blind-badge">MYSTERY SONG</div>
+              <div class="blind-sub">Listen &amp; guess the song!</div>
+              <button id="reveal-btn-overlay" class="mini-pill lime-outline" type="button">SHOW ANSWER</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Timeline & Start/Pause Markers -->
+    <section class="waveform-section" aria-label="Song timeline">
+      <div class="wave-hint-row">
+        <div id="wave-hint" class="wave-hint">
+          Drag <strong>START (<span id="hint-start-time">0:00</span>)</strong> or <strong>PAUSE (<span id="hint-stop-time">0:15</span>)</strong> on the bar, or click anywhere to jump
+        </div>
+        <div class="scrub-nudge-group">
+          <button id="nudge-back-btn" class="mini-pill" type="button">◄ -5s</button>
+          <button id="nudge-fwd-btn" class="mini-pill" type="button">+5s ►</button>
+        </div>
+      </div>
+
+      <div id="waveform-track" class="waveform-track" role="slider" aria-label="Playback position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+        <div id="waveform-bars" class="waveform-bars"></div>
+
+        <!-- Start Marker -->
+        <div id="start-marker" class="start-marker" title="Drag to change Start Time">
+          <div class="start-marker-tag" id="start-marker-tag">START 0:00</div>
+          <div class="start-marker-line"></div>
+        </div>
+
+        <!-- Pause Marker -->
+        <div id="cue-marker" class="cue-marker" title="Drag to change Pause / End Time">
+          <div class="cue-marker-tag" id="cue-marker-tag">PAUSE 0:15</div>
+          <div class="cue-marker-line"></div>
+        </div>
+
+        <!-- Playhead -->
+        <div id="playhead" class="playhead">
+          <div class="playhead-line"></div>
+          <div class="playhead-knob"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Status + Simple Controls -->
+    <section class="status-row">
+      <div class="status-left">
+        <span class="agent-tag">STATUS</span>
+        <span id="agent-status-text" class="agent-status-text">STARTS 0:00 · PAUSES 0:15</span>
+      </div>
+
+      <div class="status-pills">
+        <button id="replay-clip-btn" class="pill-btn" type="button">↺ RESTART SONG</button>
+        <button id="edit-cue-btn" class="pill-btn lime-pill-outline" type="button">✎ START &amp; PAUSE TIME</button>
+      </div>
+    </section>
+
+    <!-- Simple Start & Pause-Time Editor Box -->
+    <section id="inline-cue-editor" class="inline-cue-editor hidden" aria-label="Edit start and pause time">
+      <div class="cue-editor-grid">
+        <div class="cue-field">
+          <span>START TIME (PLAY FROM)</span>
+          <div class="cue-input-row">
+            <button id="start-minus-btn" class="step-btn" type="button">-1s</button>
+            <input id="input-start-at" type="text" placeholder="0:00" />
+            <button id="start-plus-btn" class="step-btn" type="button">+1s</button>
+            <button id="set-start-now-btn" class="mini-pill" type="button" title="Set Start Time to current playback spot">START HERE</button>
+          </div>
+        </div>
+
+        <div class="cue-field">
+          <span>PAUSE / END TIME (AUTO-STOP)</span>
+          <div class="cue-input-row">
+            <button id="stop-minus-btn" class="step-btn" type="button">-1s</button>
+            <input id="input-stop-at" type="text" placeholder="0:15" />
+            <button id="stop-plus-btn" class="step-btn" type="button">+1s</button>
+            <button id="set-stop-now-btn" class="mini-pill" type="button" title="Set Pause Time to current playback spot">PAUSE HERE</button>
+          </div>
+        </div>
+
+        <div class="cue-editor-actions">
+          <button id="toggle-autostop-btn" class="pill-btn active" type="button">AUTO-PAUSE: ON</button>
+          <button id="save-inline-cue-btn" class="pill-btn lime-pill-solid" type="button">SAVE TIMES</button>
+          <button id="close-inline-cue-btn" class="pill-btn" type="button">DONE</button>
+        </div>
+      </div>
+      <div id="cue-editor-feedback" class="cue-editor-feedback"></div>
+    </section>
+
+    <!-- Big Bottom Action Buttons -->
+    <footer class="bottom-actions triple-actions">
+      <button id="prev-cta-btn" class="cta-btn cta-secondary" type="button">◀ BACK</button>
+      <button id="primary-cta-btn" class="cta-btn cta-primary" type="button">▶ PLAY</button>
+      <button id="secondary-cta-btn" class="cta-btn cta-secondary" type="button">NEXT ▶</button>
+    </footer>
+  </main>
+
+  <!-- Clean Song List & Cross-Category Mixer Screen -->
+  <section id="setlist-view" class="setlist-view hidden" aria-label="Song list and pause times">
+    <div class="setlist-header">
+      <div class="setlist-header-left">
+        <h2 id="setlist-heading" class="setlist-heading">SONG LIST</h2>
+        <p id="setlist-subheading" class="setlist-subheading">Pick a category, mix Ads, Serials &amp; Cartoons together, or change any Start &amp; Pause Time.</p>
+        <div class="filter-pills">
+          <button class="pill-btn filter-btn" data-mode="Ads" type="button">ADS ONLY <span id="filter-count-ads">(11)</span></button>
+          <button class="pill-btn filter-btn" data-mode="Serials" type="button">SERIALS ONLY <span id="filter-count-serials">(11)</span></button>
+          <button class="pill-btn filter-btn" data-mode="Cartoons" type="button">CARTOONS ONLY <span id="filter-count-cartoons">(4)</span></button>
+          <button class="pill-btn filter-btn" data-mode="Merged" type="button">ALL MIXED <span id="filter-count-merged">(26)</span></button>
+        </div>
+      </div>
+
+      <aside class="guide-card">
+        <div class="guide-eyebrow">MIX &amp; ORDER</div>
+        <h3 class="guide-title">CROSS-CATEGORY TOOLS</h3>
+        <p class="guide-body">
+          Switch to <strong>All Mixed</strong> to play Ads, Serials &amp; Cartoons together. Uncheck any song to skip it, or use arrows to reorder.
+        </p>
+        <div class="guide-actions">
+          <button id="interleave-btn" class="guide-link-btn" type="button">⇄ MIX ALL CATEGORIES</button>
+          <button id="shuffle-btn" class="guide-link-btn" type="button">🔀 SHUFFLE</button>
+          <button id="default-order-btn" class="guide-link-btn" type="button">↺ RESET ORDER</button>
+          <button id="select-all-btn" class="guide-link-btn" type="button">✓ INCLUDE ALL</button>
+        </div>
+      </aside>
+    </div>
+
+    <div id="setlist-rows" class="setlist-rows"></div>
+
+    <div class="setlist-footer">
+      <button id="back-to-deck-btn" class="cta-btn cta-primary" type="button">◀ BACK TO PLAYER</button>
+      <button id="reset-cues-btn" class="cta-btn cta-secondary" type="button">RESET PLAYED MARKS</button>
+    </div>
+  </section>
+
+  <script src="tracks.js?v=13"></script>
+  <script src="app.js?v=13"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# Keep GitHub & Vercel lightweight by excluding unused raw/zip backups
+Full_Videos/
+Downloads_256kbps/
+Serial_Songs/
+Cartoon_Songs/
+*.zip
+Start_Game_Deck.bat
+_tmp_dl/
+.DS_Store
+Thumbs.db
