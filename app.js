@@ -943,9 +943,13 @@
     el.playhead.style.left = `${playPct}%`;
     el.startMarker.style.left = `${startPct}%`;
     el.startMarkerTag.textContent = `START ${formatTime(track.startAt)}`;
+    el.startMarkerTag.classList.toggle("edge-left", startPct <= 14);
+    el.startMarkerTag.classList.toggle("edge-right", startPct >= 86);
     el.cueMarker.style.left = `${cuePct}%`;
     el.cueMarker.classList.toggle("disabled", !track.autoStop);
     el.cueMarkerTag.textContent = track.autoStop ? `PAUSE ${formatTime(track.stopAt)}` : "PAUSE OFF";
+    el.cueMarkerTag.classList.toggle("edge-left", cuePct <= 14);
+    el.cueMarkerTag.classList.toggle("edge-right", cuePct >= 86);
     el.hintStartTime.textContent = formatTime(track.startAt);
     el.hintStopTime.textContent = track.autoStop ? formatTime(track.stopAt) : "OFF";
     el.clockTime.textContent = `${formatTime(currentTime)} / ${formatTime(dur)}`;

@@ -28,6 +28,8 @@
 }
 
 html, body {
+  width: 100%;
+  max-width: 100%;
   min-height: 100%;
   background-color: var(--bg);
   color: var(--white);
@@ -58,6 +60,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  width: 100%;
   max-width: 1380px;
   margin: 0 auto;
   padding: 20px 32px 10px;
@@ -116,7 +119,9 @@ html, body {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .clock-pill {
@@ -143,6 +148,7 @@ html, body {
 .deck-view {
   position: relative;
   z-index: 5;
+  width: 100%;
   max-width: 1380px;
   margin: 0 auto;
   padding: 20px 32px 32px;
@@ -199,12 +205,21 @@ html, body {
   grid-template-columns: 1.15fr 1fr;
   gap: 36px;
   align-items: center;
+  width: 100%;
+  max-width: 100%;
+}
+
+.stage-grid > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .deck-a {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .deck-label-row {
@@ -289,6 +304,8 @@ html, body {
   text-transform: uppercase;
   letter-spacing: 0.025em;
   color: var(--white);
+  max-width: 100%;
+  overflow-wrap: break-word;
   word-break: break-word;
 }
 
@@ -328,9 +345,14 @@ html, body {
 .deck-right-col {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .video-frame-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: #090708;
@@ -343,12 +365,15 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
   padding: 10px 14px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.02);
 }
 
 .video-tag {
+  flex: 1;
+  min-width: 0;
   font-family: var(--font-cond);
   font-size: 14px;
   font-weight: 800;
@@ -471,6 +496,9 @@ html, body {
 /* Timeline & Start/Pause Markers */
 .waveform-section {
   position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding-top: 6px;
 }
 
@@ -485,6 +513,7 @@ html, body {
 
 .wave-hint {
   display: inline-block;
+  max-width: 100%;
   padding: 6px 14px;
   border-radius: 999px;
   border: 1px solid var(--accent-border);
@@ -502,6 +531,9 @@ html, body {
 
 .waveform-track {
   position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   height: 108px;
   margin-top: 8px;
   margin-bottom: 12px;
@@ -515,16 +547,17 @@ html, body {
 
 .waveform-bars {
   width: 100%;
+  max-width: 100%;
   height: 76px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 3px;
+  gap: 2px;
 }
 
 .wave-bar {
-  flex: 1;
-  min-width: 3px;
+  flex: 1 1 0;
+  min-width: 0;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.14);
   transition: background-color 0.08s linear;
@@ -555,6 +588,8 @@ html, body {
 .start-marker-tag {
   position: absolute;
   bottom: -20px;
+  left: 50%;
+  transform: translateX(-50%);
   padding: 2px 8px;
   border-radius: 4px;
   background: #161012;
@@ -564,6 +599,20 @@ html, body {
   font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.start-marker-tag.edge-left,
+.cue-marker-tag.edge-left {
+  left: 50%;
+  right: auto;
+  transform: none;
+}
+
+.start-marker-tag.edge-right,
+.cue-marker-tag.edge-right {
+  left: auto;
+  right: 50%;
+  transform: none;
 }
 
 .start-marker-line {
@@ -594,6 +643,8 @@ html, body {
 .cue-marker-tag {
   position: absolute;
   top: -20px;
+  left: 50%;
+  transform: translateX(-50%);
   padding: 2px 8px;
   border-radius: 4px;
   background: var(--accent);
@@ -657,6 +708,9 @@ html, body {
   display: flex;
   align-items: baseline;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .agent-tag {
@@ -674,6 +728,8 @@ html, body {
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--white);
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .status-pills {
@@ -1236,54 +1292,58 @@ html, body {
 
 @media (max-width: 680px) {
   .topbar {
-    padding: 12px 14px 8px;
-    gap: 10px;
+    padding: 12px 12px 8px;
+    gap: 8px;
   }
   .brand {
-    font-size: 24px;
+    font-size: 22px;
   }
   .topbar-right {
-    gap: 8px;
+    width: 100%;
+    flex: 1 1 100%;
+    gap: 6px;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    justify-content: space-between;
   }
   .clock-pill {
-    padding: 6px 12px;
-    font-size: 16px;
-    gap: 6px;
+    padding: 5px 10px;
+    font-size: 14px;
+    gap: 5px;
   }
   #offline-cache-btn,
   #toggle-setlist-btn {
-    padding: 7px 11px;
-    font-size: 12px;
+    padding: 6px 10px;
+    font-size: 11px;
+    letter-spacing: 0.05em;
   }
   .cat-tab {
     padding: 7px 6px;
     font-size: 12px;
   }
   .deck-view {
-    padding: 10px 14px calc(20px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 12px calc(20px + env(safe-area-inset-bottom, 0px));
     gap: 14px;
   }
   .deck-a {
     gap: 6px;
   }
   .deck-label-row {
-    font-size: 13px;
-    gap: 8px;
+    font-size: 12px;
+    gap: 6px 8px;
   }
   .track-title {
-    font-size: clamp(30px, 8.2vw, 42px);
-    line-height: 1.04;
-    letter-spacing: 0.025em;
+    font-size: clamp(26px, 7.2vw, 38px);
+    line-height: 1.05;
+    letter-spacing: 0.02em;
   }
   .track-subtitle {
-    font-size: 15px;
+    font-size: 14px;
   }
   .cue-alert-banner {
     width: 100%;
+    max-width: 100%;
     padding: 9px 12px;
-    font-size: 15px;
+    font-size: 14px;
   }
   .video-aspect {
     aspect-ratio: 21 / 9;
@@ -1306,11 +1366,11 @@ html, body {
   }
   .waveform-bars {
     height: 66px;
-    gap: 2px;
+    gap: 1.5px;
   }
   .start-marker,
   .cue-marker {
-    width: 34px;
+    width: 28px;
   }
   .start-marker-tag,
   .cue-marker-tag {
@@ -1323,7 +1383,7 @@ html, body {
   }
   .agent-tag,
   .agent-status-text {
-    font-size: 17px;
+    font-size: 15px;
   }
   .status-pills {
     width: 100%;
@@ -1333,20 +1393,25 @@ html, body {
   }
   .status-pills .pill-btn {
     text-align: center;
-    padding: 9px 10px;
-    font-size: 13px;
+    padding: 9px 8px;
+    font-size: 12px;
   }
   #edit-cue-btn {
     grid-column: 1 / -1;
   }
   .inline-cue-editor {
-    padding: 12px 14px;
+    padding: 12px;
+    max-width: 100%;
   }
   .cue-editor-grid {
     gap: 12px;
   }
   .cue-field {
     width: 100%;
+    min-width: 0;
+  }
+  .cue-input-row {
+    flex-wrap: wrap;
   }
   .cue-field input,
   .row-cue-input {
@@ -1355,10 +1420,10 @@ html, body {
   .cue-field input {
     flex: 1;
     width: auto;
-    min-width: 72px;
+    min-width: 68px;
   }
   .step-btn {
-    padding: 10px 12px;
+    padding: 10px 10px;
   }
   .cue-editor-actions {
     width: 100%;
@@ -1366,30 +1431,36 @@ html, body {
     grid-template-columns: 1fr 1fr;
   }
   .cta-btn {
-    height: 58px;
-    font-size: 26px;
+    height: 56px;
+    font-size: 25px;
     border-radius: 12px;
   }
   #prev-cta-btn,
   #secondary-cta-btn {
-    height: 50px;
-    font-size: 21px;
+    height: 48px;
+    font-size: 20px;
   }
   .setlist-view {
-    padding: 12px 14px calc(110px + env(safe-area-inset-bottom, 0px));
+    padding: 12px 12px calc(110px + env(safe-area-inset-bottom, 0px));
+    width: 100%;
+    max-width: 100%;
+  }
+  .setlist-header > * {
+    min-width: 0;
+    max-width: 100%;
   }
   .setlist-heading {
-    font-size: 38px;
+    font-size: 36px;
   }
   .guide-card {
-    padding: 16px;
+    padding: 14px;
   }
   .setlist-row {
-    padding: 14px 8px;
+    padding: 14px 6px;
     gap: 10px;
   }
   .row-title {
-    font-size: 21px;
+    font-size: 20px;
   }
   .row-mix-controls,
   .row-cues,
@@ -1397,9 +1468,13 @@ html, body {
     width: 100%;
     justify-content: space-between;
   }
+  .setlist-footer {
+    padding: 12px 12px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
   .setlist-footer .cta-btn {
-    height: 52px;
-    font-size: 19px;
+    height: 48px;
+    font-size: 16px;
+    padding: 0 8px;
   }
 }
 
@@ -1409,5 +1484,8 @@ html, body {
     grid-template-columns: 1fr 1fr;
     border-radius: 14px;
     gap: 4px;
+  }
+  .waveform-bars {
+    gap: 1px;
   }
 }
