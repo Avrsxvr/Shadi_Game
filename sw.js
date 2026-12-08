@@ -1,16 +1,16 @@
 (() => {
   "use strict";
 
-  const SHELL_CACHE = "game-deck-shell-v19";
+  const SHELL_CACHE = "game-deck-shell-v20";
   const MEDIA_CACHE = "game-deck-media-v2";
   const FONT_CACHE = "game-deck-fonts-v1";
 
   const SHELL_ASSETS = [
     "./",
     "./index.html",
-    "./styles.css?v=19",
-    "./tracks.js?v=19",
-    "./app.js?v=19"
+    "./styles.css?v=20",
+    "./tracks.js?v=20",
+    "./app.js?v=20"
   ];
 
   self.addEventListener("install", (event) => {

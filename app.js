@@ -42,6 +42,7 @@
   const deckBlobUrls = [null, null];
   const deckLevels = [1, 1];
   const deckFadeRafs = [null, null];
+  const deckPauseFadeActive = [false, false];
   let audioCtx = null;
   const deckGains = [null, null];
   let webAudioWired = false;
@@ -448,6 +449,7 @@
   }
 
   function stopDeckImmediate(idx) {
+    deckPauseFadeActive[idx] = false;
     cancelDeckFade(idx);
     const a = deckEls[idx];
     clearDeckListeners(a);
@@ -459,6 +461,7 @@
   }
 
   function fadeOutAndStopDeck(idx, durationMs = 1000) {
+    deckPauseFadeActive[idx] = false;
     const a = deckEls[idx];
     clearDeckListeners(a);
     const startLevel = deckLevels[idx] > 0.02 ? deckLevels[idx] : 1;
@@ -483,15 +486,31 @@
   }
 
   // Audio Controls (zero-lag, crash-proof)
-  function playActive() {
+  function playActive(softFadeMs = 140) {
     ensureAudioGraph();
     if (audioCtx && audioCtx.state === "suspended") {
       audioCtx.resume().catch(() => {});
     }
-    const audio = getActiveAudio();
+    const deckIdx = activeDeckIdx;
+    const audio = deckEls[deckIdx];
+    const wasFadingOut = deckPauseFadeActive[deckIdx];
+    deckPauseFadeActive[deckIdx] = false;
     programmaticPlayUntil = Date.now() + 250;
+
+    const startRamp = () => {
+      if (activeFadeInMs > 0) return;
+      const startVol = wasFadingOut ? deckLevels[deckIdx] : 0;
+      if (softFadeMs > 0) {
+        rampDeckLevel(deckIdx, startVol, 1, wasFadingOut ? 220 : softFadeMs, "in");
+      } else {
+        cancelDeckFade(deckIdx);
+        setDeckLevel(deckIdx, 1);
+      }
+    };
+
     if (audio.readyState >= 2) {
       pendingPlay = false;
+      startRamp();
       const p = audio.play();
       if (p && typeof p.catch === "function") {
         p.catch(() => {
@@ -499,20 +518,61 @@
         });
       }
     } else {
+      if (activeFadeInMs === 0 && softFadeMs > 0) {
+        activeFadeInMs = softFadeMs;
+      }
+      if (!wasFadingOut && activeFadeInMs > 0) {
+        setDeckLevel(deckIdx, 0);
+      }
       pendingPlay = true;
       audio.play().catch(() => {});
     }
   }
 
-  function pauseActive() {
+  function pauseActive(fadeMs = 550, snapTimeAfterPause = null) {
     pendingPlay = false;
     activeFadeInMs = 0;
-    cancelDeckFade(activeDeckIdx);
-    setDeckLevel(activeDeckIdx, 1);
-    programmaticPauseUntil = Date.now() + 250;
-    try {
-      getActiveAudio().pause();
-    } catch {}
+    const deckIdx = activeDeckIdx;
+    const audio = deckEls[deckIdx];
+    const seqSnapshot = loadSeq;
+
+    if (!fadeMs || fadeMs <= 0 || audio.paused || audio.ended) {
+      deckPauseFadeActive[deckIdx] = false;
+      cancelDeckFade(deckIdx);
+      programmaticPauseUntil = Date.now() + 250;
+      try {
+        audio.pause();
+      } catch {}
+      if (snapTimeAfterPause !== null && audio.readyState >= 1) {
+        try {
+          audio.currentTime = snapTimeAfterPause;
+          currentTime = snapTimeAfterPause;
+        } catch {}
+      }
+      setDeckLevel(deckIdx, 1);
+      return;
+    }
+
+    deckPauseFadeActive[deckIdx] = true;
+    const startLevel = deckLevels[deckIdx] > 0.02 ? deckLevels[deckIdx] : 1;
+    rampDeckLevel(deckIdx, startLevel, 0, fadeMs, "out", () => {
+      if (!deckPauseFadeActive[deckIdx]) return;
+      deckPauseFadeActive[deckIdx] = false;
+      programmaticPauseUntil = Date.now() + 250;
+      try {
+        audio.pause();
+      } catch {}
+      if (seqSnapshot === loadSeq && audio === getActiveAudio()) {
+        if (snapTimeAfterPause !== null && audio.readyState >= 1) {
+          try {
+            audio.currentTime = snapTimeAfterPause;
+            currentTime = snapTimeAfterPause;
+            renderTimeline();
+          } catch {}
+        }
+      }
+      setDeckLevel(deckIdx, 1);
+    });
   }
 
   function seekActive(seconds) {
@@ -768,6 +828,7 @@
     const audioUrl = mediaUrl(track.fullAudio);
     let streamRetries = 0;
 
+    deckPauseFadeActive[deckIdx] = false;
     cancelDeckFade(deckIdx);
     clearDeckListeners(audio);
     if (!opts.fadeInMs) {
@@ -1065,8 +1126,11 @@
     cueTriggered = !track.autoStop;
     phase = cueTriggered ? "RESUMED" : "PLAYING_TO_CUE";
     if (blindMode) isRevealed = false;
+    deckPauseFadeActive[activeDeckIdx] = false;
+    cancelDeckFade(activeDeckIdx);
+    setDeckLevel(activeDeckIdx, 1);
     seekActive(track.startAt);
-    playActive();
+    playActive(120);
     renderTrackInfo();
     renderControls();
   }
@@ -1080,8 +1144,7 @@
     const isPlayingNow =
       phase === "PLAYING_TO_CUE" ||
       phase === "RESUMED" ||
-      pendingPlay ||
-      (!curAudio.paused && !curAudio.ended);
+      pendingPlay;
 
     if (isPlayingNow) {
       const outIdx = activeDeckIdx;
@@ -1090,6 +1153,14 @@
       activeDeckIdx = inIdx;
       fadeOutAndStopDeck(outIdx, 1000);
       loadTrack(targetId, true, { slideDir, fadeInMs: 950 });
+    } else if (!curAudio.paused && !curAudio.ended) {
+      // If a pause fade-down tail was still finishing, move cleanly to the other deck without losing fade-down
+      const outIdx = activeDeckIdx;
+      const inIdx = 1 - activeDeckIdx;
+      stopDeckImmediate(inIdx);
+      activeDeckIdx = inIdx;
+      fadeOutAndStopDeck(outIdx, 400);
+      loadTrack(targetId, false, { slideDir, fadeInMs: 0 });
     } else {
       stopDeckImmediate(1 - activeDeckIdx);
       loadTrack(targetId, false, { slideDir, fadeInMs: 0 });
@@ -1132,12 +1203,8 @@
         track.stopAt > 0 &&
         t >= track.stopAt
       ) {
-        pauseActive();
-        if (t - track.stopAt > 0.12) {
-          seekActive(track.stopAt);
-        } else {
-          currentTime = track.stopAt;
-        }
+        pauseActive(550, track.stopAt);
+        currentTime = track.stopAt;
         cueTriggered = true;
         phase = "STOPPED_AT_CUE";
         track.status = "played";
@@ -1545,7 +1612,7 @@
     el.inputStopAt.value = formatTime(track.stopAt);
     cueTriggered = false;
     phase = "READY";
-    pauseActive();
+    pauseActive(0);
     seekActive(track.startAt);
     saveState();
     renderTrackInfo();
